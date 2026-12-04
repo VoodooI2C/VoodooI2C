@@ -632,7 +632,7 @@
 			<key>IOClass</key>
 			<string>VoodooI2CPCIController</string>
 			<key>IOPCIMatch</key>
-			<string>0x51e88086&amp;0xFFFCFFFF 0x7acc8086&amp;0xFFFCFFFF 0x54e88086&amp;0xFFFCFFFF</string>
+			<string>0x51e88086&amp;0xFFFCFFFF 0x51c58086&amp;0xFFFCFFFF 0x7acc8086&amp;0xFFFCFFFF 0x54e88086&amp;0xFFFCFFFF</string>
 			<key>IOProbeScore</key>
 			<integer>9999</integer>
 			<key>IOProviderClass</key>
