@@ -195,7 +195,7 @@ class EXPORT VoodooI2CDeviceNub : public IOService {
      * on transfer timeout, *kIOReturnError* otherwise
      */
 
-    IOReturn transferI2C(const VoodooI2CTransferRequest* request);
+    IOReturn transferI2C(VoodooI2CTransferRequest* request);
 
     /* Unregisters a slave for interrupts
      * @source he index of the interrupt source in the case of APIC interrupts
@@ -320,11 +320,11 @@ class EXPORT VoodooI2CDeviceNub : public IOService {
     void releaseResources();
 
     /* Gated version of <transferI2C>
-     * @request Validated transfer request
+     * @request Transfer request
      *
-     * @return *kIOReturnSuccess* on success, *kIOReturnNotReady* if the nub is not
-     * ready, *kIOReturnBusy* if the bus is busy, *kIOReturnTimeout* on transfer
-     * timeout, *kIOReturnError* otherwise
+     * @return *kIOReturnSuccess* on success, *kIOReturnBadArgument* if the request
+     * is invalid, *kIOReturnNotReady* if the nub is not ready, *kIOReturnBusy* if
+     * the bus is busy, *kIOReturnTimeout* on transfer timeout, *kIOReturnError* otherwise
      */
 
     IOReturn transferI2CGated(VoodooI2CTransferRequest* request);

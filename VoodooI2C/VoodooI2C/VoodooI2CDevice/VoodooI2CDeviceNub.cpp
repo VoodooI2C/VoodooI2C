@@ -18,6 +18,11 @@
 #define super IOService
 OSDefineMetaClassAndStructors(VoodooI2CDeviceNub, IOService);
 
+// Maximum I2C slave addresses for 7-bit (0x00..0x7F) and 10-bit (0x000..0x3FF) addressing.
+// Rejecting higher values keeps address bits out of the upper DW_IC_TAR control bits.
+constexpr UInt16 kVoodooI2CMax7BitAddress = 0x7F;
+constexpr UInt16 kVoodooI2CMax10BitAddress = 0x3FF;
+
 bool VoodooI2CDeviceNub::attach(IOService* provider, IOService* child) {
     const char *interruptMode = nullptr;
 
@@ -71,7 +76,7 @@ bool VoodooI2CDeviceNub::attach(IOService* provider, IOService* child) {
 
 IOReturn VoodooI2CDeviceNub::callPlatformFunction(const OSSymbol* functionName, bool waitForFunction, void* param1, void* param2, void* param3, void* param4) {
     if (functionName && functionName->isEqualTo(kVoodooI2CTransferKey))
-        return transferI2C(static_cast<const VoodooI2CTransferRequest*>(param1));
+        return transferI2C(static_cast<VoodooI2CTransferRequest*>(param1));
 
     return super::callPlatformFunction(functionName, waitForFunction, param1, param2, param3, param4);
 }
@@ -380,61 +385,59 @@ void VoodooI2CDeviceNub::stop(IOService* provider) {
     super::stop(provider);
 }
 
-IOReturn VoodooI2CDeviceNub::transferI2C(const VoodooI2CTransferRequest* request) {
+IOReturn VoodooI2CDeviceNub::transferI2C(VoodooI2CTransferRequest* request) {
     if (!ml_get_interrupts_enabled())
         return kIOReturnNotPermitted;
 
     if (!request)
         return kIOReturnBadArgument;
 
-    VoodooI2CTransferRequest req = *request;
-
-    if (req.flags & ~kVoodooI2CTransfer10Bit)
-        return kIOReturnBadArgument;
-
-    UInt16 max_address = (req.flags & kVoodooI2CTransfer10Bit) ? 0x3FF : 0x7F;
-    if (req.address > max_address)
-        return kIOReturnBadArgument;
-
-    bool has_write = req.write_length > 0;
-    bool has_read = req.read_length > 0;
-
-    if ((!has_write && !has_read) ||
-        (has_write && !req.write_buffer) ||
-        (has_read && !req.read_buffer)) {
-        return kIOReturnBadArgument;
-    }
-
     if (isInactive() || !command_gate || !controller)
         return kIOReturnNotReady;
 
-    return command_gate->runAction(OSMemberFunctionCast(IOCommandGate::Action, this, &VoodooI2CDeviceNub::transferI2CGated), &req);
+    return command_gate->runAction(OSMemberFunctionCast(IOCommandGate::Action, this, &VoodooI2CDeviceNub::transferI2CGated), request);
 }
 
 IOReturn VoodooI2CDeviceNub::transferI2CGated(VoodooI2CTransferRequest* request) {
     if (isInactive() || !controller)
         return kIOReturnNotReady;
 
-    UInt16 write_flags = (request->flags & kVoodooI2CTransfer10Bit) ? I2C_M_TEN : 0;
-    UInt16 read_flags = write_flags | I2C_M_RD;
+    if (request->flags & ~kVoodooI2CTransfer10Bit)
+        return kIOReturnBadArgument;
+
+    bool is_10bit = (request->flags & kVoodooI2CTransfer10Bit) != 0;
+    UInt16 max_address = is_10bit ? kVoodooI2CMax10BitAddress : kVoodooI2CMax7BitAddress;
+    if (request->address > max_address)
+        return kIOReturnBadArgument;
+
+    UInt16 base_flags = is_10bit ? I2C_M_TEN : 0;
     VoodooI2CControllerBusMessage msgs[2] = {};
     int count = 0;
 
     if (request->write_length > 0) {
+        if (!request->write_buffer)
+            return kIOReturnBadArgument;
+
         msgs[count].address = request->address;
         msgs[count].buffer = const_cast<UInt8*>(request->write_buffer);
-        msgs[count].flags = write_flags;
+        msgs[count].flags = base_flags;
         msgs[count].length = request->write_length;
         count++;
     }
 
     if (request->read_length > 0) {
+        if (!request->read_buffer)
+            return kIOReturnBadArgument;
+
         msgs[count].address = request->address;
         msgs[count].buffer = request->read_buffer;
-        msgs[count].flags = read_flags;
+        msgs[count].flags = base_flags | I2C_M_RD;
         msgs[count].length = request->read_length;
         count++;
     }
+
+    if (count == 0)
+        return kIOReturnBadArgument;
 
     return controller->transferI2C(msgs, count);
 }
