@@ -405,12 +405,19 @@ IOReturn VoodooI2CDeviceNub::transferI2CGated(VoodooI2CTransferRequest* request)
     if (request->flags & ~kVoodooI2CTransfer10Bit)
         return kIOReturnBadArgument;
 
-    bool is_10bit = (request->flags & kVoodooI2CTransfer10Bit) != 0;
-    UInt16 max_address = is_10bit ? kVoodooI2CMax10BitAddress : kVoodooI2CMax7BitAddress;
+    if (request->write_length == 0 && request->read_length == 0)
+        return kIOReturnBadArgument;
+
+    UInt16 base_flags = 0;
+    UInt16 max_address = kVoodooI2CMax7BitAddress;
+    if (request->flags & kVoodooI2CTransfer10Bit) {
+        base_flags = I2C_M_TEN;
+        max_address = kVoodooI2CMax10BitAddress;
+    }
+
     if (request->address > max_address)
         return kIOReturnBadArgument;
 
-    UInt16 base_flags = is_10bit ? I2C_M_TEN : 0;
     VoodooI2CControllerBusMessage msgs[2] = {};
     int count = 0;
 
@@ -435,9 +442,6 @@ IOReturn VoodooI2CDeviceNub::transferI2CGated(VoodooI2CTransferRequest* request)
         msgs[count].length = request->read_length;
         count++;
     }
-
-    if (count == 0)
-        return kIOReturnBadArgument;
 
     return controller->transferI2C(msgs, count);
 }
