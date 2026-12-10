@@ -27,6 +27,29 @@
 #define DSM_SUPPORT_INDEX 0
 #define HIDG_DESC_INDEX 1
 #define TP7G_RESOURCES_INDEX 1
+#define kVoodooI2CTransferKey "VoodooI2CTransfer"
+
+enum {
+    kVoodooI2CTransfer10Bit = 0x0001
+};
+
+/* Parameters for an addressed I2C transfer
+ * @write_buffer Bytes to write, or *NULL* for a read-only transfer
+ * @read_buffer Buffer for received bytes, or *NULL* for a write-only transfer
+ * @write_length Number of bytes to write
+ * @read_length Number of bytes to read
+ * @address Target 7-bit or 10-bit slave address
+ * @flags Transfer option flags (*kVoodooI2CTransfer10Bit*)
+ */
+
+struct VoodooI2CTransferRequest {
+    const UInt8* write_buffer;
+    UInt8* read_buffer;
+    UInt16 write_length;
+    UInt16 read_length;
+    UInt16 address;
+    UInt16 flags;
+};
 
 class VoodooI2CControllerDriver;
 
@@ -53,6 +76,27 @@ class EXPORT VoodooI2CDeviceNub : public IOService {
      */
 
     bool attach(IOService* provider, IOService* child);
+
+    using IOService::callPlatformFunction;
+
+    /* Handles platform function calls on the device nub
+     * @functionName Platform function symbol
+     * @waitForFunction Wait for the function to become available (forwarded to superclass)
+     * @param1 Pointer to a <VoodooI2CTransferRequest> for *kVoodooI2CTransferKey*
+     * @param2 Unused for *kVoodooI2CTransferKey*, forwarded to superclass
+     * @param3 Unused for *kVoodooI2CTransferKey*, forwarded to superclass
+     * @param4 Unused for *kVoodooI2CTransferKey*, forwarded to superclass
+     *
+     * Dispatches *kVoodooI2CTransferKey* to <transferI2C> so drivers can issue I2C
+     * transfers without linking against VoodooI2C. WARNING: This function is not
+     * safe to call from an interrupt context.
+     *
+     * @return *kIOReturnSuccess* on success, *kIOReturnBadArgument* if the request
+     * is invalid, *kIOReturnNotPermitted* from an interrupt context, *kIOReturnNotReady*
+     * if the nub is not ready, or the superclass result for other functions
+     */
+
+    IOReturn callPlatformFunction(const OSSymbol* functionName, bool waitForFunction, void* param1, void* param2, void* param3, void* param4) override;
 
     /* Disables an interrupt source
      * @source The index of the interrupt source in the case of APIC interrupts
@@ -138,6 +182,20 @@ class EXPORT VoodooI2CDeviceNub : public IOService {
      */
 
     void stop(IOService* provider) override;
+
+    /* Transmits an I2C transfer request to a specified slave address
+     * @request Transfer parameters and data buffers
+     *
+     * Performs a write, read, or combined write-read transfer to the address in
+     * *request*. WARNING: This function is not safe to call from an interrupt context.
+     *
+     * @return *kIOReturnSuccess* on success, *kIOReturnBadArgument* if the request
+     * is invalid, *kIOReturnNotPermitted* from an interrupt context, *kIOReturnNotReady*
+     * if the nub is not ready, *kIOReturnBusy* if the bus is busy, *kIOReturnTimeout*
+     * on transfer timeout, *kIOReturnError* otherwise
+     */
+
+    IOReturn transferI2C(VoodooI2CTransferRequest* request);
 
     /* Unregisters a slave for interrupts
      * @source he index of the interrupt source in the case of APIC interrupts
@@ -260,6 +318,16 @@ class EXPORT VoodooI2CDeviceNub : public IOService {
      */
 
     void releaseResources();
+
+    /* Gated version of <transferI2C>
+     * @request Transfer request
+     *
+     * @return *kIOReturnSuccess* on success, *kIOReturnBadArgument* if the request
+     * is invalid, *kIOReturnNotReady* if the nub is not ready, *kIOReturnBusy* if
+     * the bus is busy, *kIOReturnTimeout* on transfer timeout, *kIOReturnError* otherwise
+     */
+
+    IOReturn transferI2CGated(VoodooI2CTransferRequest* request);
 
     /* Transmits an I2C write request to the slave device
      * @values A buffer containing the message to be written
