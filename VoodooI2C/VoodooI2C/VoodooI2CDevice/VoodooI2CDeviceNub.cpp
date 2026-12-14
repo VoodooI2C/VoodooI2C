@@ -287,7 +287,9 @@ IOReturn VoodooI2CDeviceNub::getInterruptType(int source, int* interrupt_type) {
         // the source) before it calls registerInterrupt(). Set the pin's type from the ACPI
         // resource first, otherwise a level-triggered pin is reported as edge-triggered and
         // interrupt delivery stalls.
-        gpio_controller->setInterruptTypeForPin(gpio_pin, gpio_irq);
+        IOReturn ret = gpio_controller->setInterruptTypeForPin(gpio_pin, gpio_irq);
+        if (ret != kIOReturnSuccess)
+            return ret;
         return gpio_controller->getInterruptType(gpio_pin, interrupt_type);
     } else {
         return acpi_device->getInterruptType(source, interrupt_type);
@@ -321,7 +323,9 @@ IOReturn VoodooI2CDeviceNub::readI2CGated(UInt8* values, UInt16* length) {
 
 IOReturn VoodooI2CDeviceNub::registerInterrupt(int source, OSObject *target, IOInterruptAction handler, void *refcon) {
     if (has_gpio_interrupts) {
-        gpio_controller->setInterruptTypeForPin(gpio_pin, gpio_irq);
+        IOReturn ret = gpio_controller->setInterruptTypeForPin(gpio_pin, gpio_irq);
+        if (ret != kIOReturnSuccess)
+            return ret;
         return gpio_controller->registerInterrupt(gpio_pin, target, handler, refcon);
     } else {
         return acpi_device->registerInterrupt(source, target, handler, refcon);
