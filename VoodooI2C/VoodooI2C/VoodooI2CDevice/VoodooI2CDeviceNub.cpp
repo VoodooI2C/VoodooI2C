@@ -18,6 +18,11 @@
 #define super IOService
 OSDefineMetaClassAndStructors(VoodooI2CDeviceNub, IOService);
 
+// Maximum I2C slave addresses for 7-bit (0x00..0x7F) and 10-bit (0x000..0x3FF) addressing.
+// Rejecting higher values keeps address bits out of the upper DW_IC_TAR control bits.
+constexpr UInt16 kVoodooI2CMax7BitAddress = 0x7F;
+constexpr UInt16 kVoodooI2CMax10BitAddress = 0x3FF;
+
 bool VoodooI2CDeviceNub::attach(IOService* provider, IOService* child) {
     const char *interruptMode = nullptr;
 
@@ -67,6 +72,13 @@ bool VoodooI2CDeviceNub::attach(IOService* provider, IOService* child) {
     setName(child->getName());
 
     return true;
+}
+
+IOReturn VoodooI2CDeviceNub::callPlatformFunction(const OSSymbol* functionName, bool waitForFunction, void* param1, void* param2, void* param3, void* param4) {
+    if (functionName && functionName->isEqualTo(kVoodooI2CTransferKey))
+        return transferI2C(static_cast<VoodooI2CTransferRequest*>(param1));
+
+    return super::callPlatformFunction(functionName, waitForFunction, param1, param2, param3, param4);
 }
 
 IOReturn VoodooI2CDeviceNub::disableInterrupt(int source) {
@@ -371,6 +383,67 @@ exit:
 void VoodooI2CDeviceNub::stop(IOService* provider) {
     releaseResources();
     super::stop(provider);
+}
+
+IOReturn VoodooI2CDeviceNub::transferI2C(VoodooI2CTransferRequest* request) {
+    if (!ml_get_interrupts_enabled())
+        return kIOReturnNotPermitted;
+
+    if (!request)
+        return kIOReturnBadArgument;
+
+    if (isInactive() || !command_gate || !controller)
+        return kIOReturnNotReady;
+
+    return command_gate->runAction(OSMemberFunctionCast(IOCommandGate::Action, this, &VoodooI2CDeviceNub::transferI2CGated), request);
+}
+
+IOReturn VoodooI2CDeviceNub::transferI2CGated(VoodooI2CTransferRequest* request) {
+    if (isInactive() || !controller)
+        return kIOReturnNotReady;
+
+    if (request->flags & ~kVoodooI2CTransfer10Bit)
+        return kIOReturnBadArgument;
+
+    if (request->write_length == 0 && request->read_length == 0)
+        return kIOReturnBadArgument;
+
+    UInt16 base_flags = 0;
+    UInt16 max_address = kVoodooI2CMax7BitAddress;
+    if (request->flags & kVoodooI2CTransfer10Bit) {
+        base_flags = I2C_M_TEN;
+        max_address = kVoodooI2CMax10BitAddress;
+    }
+
+    if (request->address > max_address)
+        return kIOReturnBadArgument;
+
+    VoodooI2CControllerBusMessage msgs[2] = {};
+    int count = 0;
+
+    if (request->write_length > 0) {
+        if (!request->write_buffer)
+            return kIOReturnBadArgument;
+
+        msgs[count].address = request->address;
+        msgs[count].buffer = const_cast<UInt8*>(request->write_buffer);
+        msgs[count].flags = base_flags;
+        msgs[count].length = request->write_length;
+        count++;
+    }
+
+    if (request->read_length > 0) {
+        if (!request->read_buffer)
+            return kIOReturnBadArgument;
+
+        msgs[count].address = request->address;
+        msgs[count].buffer = request->read_buffer;
+        msgs[count].flags = base_flags | I2C_M_RD;
+        msgs[count].length = request->read_length;
+        count++;
+    }
+
+    return controller->transferI2C(msgs, count);
 }
 
 IOReturn VoodooI2CDeviceNub::unregisterInterrupt(int source) {
