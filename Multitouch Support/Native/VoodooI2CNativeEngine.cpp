@@ -16,8 +16,11 @@ MultitouchReturn VoodooI2CNativeEngine::handleInterruptReport(VoodooI2CMultitouc
         return MultitouchReturnContinue;
     }
 
+    UInt8 count = event.contact_count;
+    if (count > VOODOO_INPUT_MAX_TRANSDUCERS)
+        count = VOODOO_INPUT_MAX_TRANSDUCERS;
     message.timestamp = timestamp;
-    message.contact_count = event.contact_count;
+    message.contact_count = count;
     memset(message.transducers, 0, VOODOO_INPUT_MAX_TRANSDUCERS * sizeof(VoodooInputTransducer));
     
     VoodooI2CDigitiserTransducer* firstTransducer = (VoodooI2CDigitiserTransducer*) event.transducers->getObject(0);
@@ -30,7 +33,7 @@ MultitouchReturn VoodooI2CNativeEngine::handleInterruptReport(VoodooI2CMultitouc
 
     int valid_touch_count = 0;
 
-    for (int i = 0; i < event.contact_count; i++) {
+    for (int i = 0; i < count; i++) {
         VoodooI2CDigitiserTransducer* transducer = (VoodooI2CDigitiserTransducer*) event.transducers->getObject(i+stylus_check);
         VoodooInputTransducer* inputTransducer = &message.transducers[i];
         
@@ -83,17 +86,20 @@ MultitouchReturn VoodooI2CNativeEngine::handleInterruptReport(VoodooI2CMultitouc
     
     // set the thumb to improve 4F pinch and spread gesture and cross-screen dragging
     if (valid_touch_count >= 4 || firstTransducer->physical_button.value()) {
-        // simple thumb detection: to find the lowest finger touch in the vertical direction.
+        // simple thumb detection: find the lowest active non-palm finger touch in the vertical direction.
         UInt32 y_max = 0;
-        int thumb_index = 0;
-        for (int i = 0; i < event.contact_count; i++) {
+        int thumb_index = -1;
+        for (int i = 0; i < count; i++) {
             VoodooInputTransducer* inputTransducer = &message.transducers[i];
-            if (inputTransducer->isValid && inputTransducer->currentCoordinates.y >= y_max) {
+            if (inputTransducer->isValid && inputTransducer->isTransducerActive &&
+                inputTransducer->fingerType != kMT2FingerTypePalm &&
+                inputTransducer->currentCoordinates.y >= y_max) {
                 y_max = inputTransducer->currentCoordinates.y;
                 thumb_index = i;
             }
         }
-        message.transducers[thumb_index].fingerType = kMT2FingerTypeThumb;
+        if (thumb_index >= 0)
+            message.transducers[thumb_index].fingerType = kMT2FingerTypeThumb;
     }
         
     super::messageClient(kIOMessageVoodooInputMessage, voodooInputInstance, &message, sizeof(VoodooInputEvent));
@@ -141,7 +147,6 @@ bool VoodooI2CNativeEngine::isForceClickEnabled() {
     absolutetime_to_nanoseconds(now_abs - lastForceClickPropertyUpdateTime, &diff_ns);
 
     if (diff_ns < 1e9) {
-        lastForceClickPropertyUpdateTime = now_abs;
         return lastIsForceClickEnabled;
     }
     
