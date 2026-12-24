@@ -265,6 +265,7 @@ void VoodooI2CControllerDriver::handleInterrupt(OSObject* target, void* refCon, 
 
 wakeup:
     if (((status & (DW_IC_INTR_TX_ABRT | DW_IC_INTR_STOP_DET)) || bus_device.message_error) && (bus_device.receive_outstanding == 0)) {
+        bus_device.command_complete = true;
         command_gate->commandWakeup(&bus_device.command_complete);
     } else if (bus_device.access_intr_mask_workaround) {
         /* Workaround to trigger pending interrupt */
@@ -308,8 +309,7 @@ IOReturn VoodooI2CControllerDriver::initialiseBus() {
 }
 
 IOReturn VoodooI2CControllerDriver::prepareTransferI2C(VoodooI2CControllerBusMessage* messages, int* number) {
-    AbsoluteTime abstime, deadline;
-    IOReturn sleep;
+    AbsoluteTime deadline;
 
     if (!bus_device.awake || waitBusNotBusyI2C() != kIOReturnSuccess) {
         return kIOReturnBusy;
@@ -325,18 +325,23 @@ IOReturn VoodooI2CControllerDriver::prepareTransferI2C(VoodooI2CControllerBusMes
     bus_device.abort_source = 0;
     bus_device.receive_outstanding = 0;
 
+    bus_device.command_complete = false;
+
     requestTransferI2C();
 
     /*
      * Sleep timeout to prevent the caller from deadlock :
      *   10ms is required, for example, when reading the HID descriptor for the first time.
-     *   Timeout is set to 100ms (10ms x 10 times)
+     *   Timeout is set to 1s (10ms x 100 times)
+     * The interrupt handler does not take the command gate, so it can finish the transfer
+     * just before we start to sleep. Check the flag every 10ms to recover from a missed wakeup.
      */
-    nanoseconds_to_absolutetime(1000000000, &abstime);
-    clock_absolutetime_interval_to_deadline(abstime, &deadline);
-    sleep = command_gate->commandSleep(&bus_device.command_complete, deadline, THREAD_INTERRUPTIBLE);
+    for (int i = 0; i < 100 && !bus_device.command_complete; i++) {
+        clock_interval_to_deadline(10, kMillisecondScale, reinterpret_cast<uint64_t*>(&deadline));
+        command_gate->commandSleep(&bus_device.command_complete, deadline, THREAD_UNINT);
+    }
 
-    if (sleep == THREAD_TIMED_OUT) {
+    if (!bus_device.command_complete) {
         IOLog("%s::%s Timeout waiting for bus to accept transfer request\n", getName(), bus_device.name);
         initialiseBus();
         return kIOReturnTimeout;
