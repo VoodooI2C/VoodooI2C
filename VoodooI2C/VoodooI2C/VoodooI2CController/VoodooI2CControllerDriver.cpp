@@ -795,7 +795,7 @@ void VoodooI2CControllerDriver::transferMessageToBus() {
             }
             if (messages[bus_device.message_write_index].flags & I2C_M_RD) {
                 /* avoid rx buffer overrun */
-                if (receive_limit - bus_device.receive_outstanding <= 0) {
+                if (bus_device.receive_outstanding >= (int)bus_device.receive_fifo_depth) {
                     break;
                 }
                 writeRegister(command | 0x100, DW_IC_DATA_CMD);
@@ -829,6 +829,16 @@ void VoodooI2CControllerDriver::transferMessageToBus() {
     if (bus_device.message_error) {
         interrupt_mask = 0;
     }
+
+    /*
+     * Interrupt once when the queued bytes have arrived, not for every byte.
+     * While more has to be queued, interrupt at half the FIFO so the bus does
+     * not run dry.
+     */
+    int receive_threshold = bus_device.receive_outstanding;
+    if (bus_device.message_write_index < bus_device.message_number)
+        receive_threshold = min(receive_threshold, (int)bus_device.receive_fifo_depth / 2);
+    writeRegister(receive_threshold ? receive_threshold - 1 : 0, DW_IC_RX_TL);
 
     writeRegister(interrupt_mask, DW_IC_INTR_MASK);
 }
