@@ -54,6 +54,22 @@ bool VoodooI2CDeviceNub::attach(IOService* provider, IOService* child) {
         gpio_controller = getGPIOController();
 
         if (!gpio_controller) {
+            /* Opt-in polling fallback when firmware describes a GpioInt but no
+             * VoodooGPIO service is available. Disabled by default so existing
+             * platforms still fail the attach as before.
+             */
+            if (allowPollingFallback()) {
+                has_gpio_interrupts = false;
+                gpio_pin = 0;
+                gpio_irq = 0;
+                setProperty("gpioFallback", "controller-missing");
+                IOLog("%s::%s GPIO controller unavailable, falling back to polling\n",
+                      controller_name, child->getName());
+                setProperty("Interrupt Mode", "Polling");
+                setName(child->getName());
+                return true;
+            }
+
             IOLog("%s::%s Could not find GPIO controller, exiting\n", controller_name, child->getName());
             return false;
         }
@@ -268,6 +284,19 @@ IOReturn VoodooI2CDeviceNub::getDeviceResources() {
         IOLog("%s::%s Warning: Could not find any APIC nor GPIO interrupts. Your chosen satellite will run in polling mode if implemented.\n", getName(), acpi_device->getName());
 
     return kIOReturnSuccess;
+}
+
+bool VoodooI2CDeviceNub::allowPollingFallback() {
+    if (checkKernelArg("-vi2c-gpio-fallback-polling"))
+        return true;
+
+    if (controller && controller->nub && controller->nub->controller) {
+        IOPCIDevice* pci_device = controller->nub->controller->physical_device.pci_device;
+        if (pci_device && pci_device->getProperty("gpio-fallback-polling") != nullptr)
+            return true;
+    }
+
+    return false;
 }
 
 VoodooGPIO* VoodooI2CDeviceNub::getGPIOController() {
