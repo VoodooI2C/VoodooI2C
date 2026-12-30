@@ -659,6 +659,31 @@
 			<key>IOProviderClass</key>
 			<string>IOPCIDevice</string>
 		</dict>
+		<key>VoodooI2CPCILakeController</key>
+		<dict>
+			<key>I2CClkRate</key>
+			<integer>133000000</integer>
+			<key>I2CSdaHoldTime</key>
+			<integer>1835036</integer>
+			<key>I2CSsHighCount</key>
+			<integer>1010</integer>
+			<key>I2CSsLowCount</key>
+			<integer>1085</integer>
+			<key>I2CFsHighCount</key>
+			<integer>257</integer>
+			<key>I2CFsLowCount</key>
+			<integer>300</integer>
+			<key>CFBundleIdentifier</key>
+			<string>com.alexandred.VoodooI2C</string>
+			<key>IOClass</key>
+			<string>VoodooI2CPCILakeController</string>
+			<key>IOPCIMatch</key>
+			<string>0xe4798086</string>
+			<key>IOProbeScore</key>
+			<integer>9999</integer>
+			<key>IOProviderClass</key>
+			<string>IOPCIDevice</string>
+		</dict>
 	</dict>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2020 Alexandre Daoud. All rights reserved.</string>
