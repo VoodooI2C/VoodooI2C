@@ -342,7 +342,17 @@ IOWorkLoop* VoodooI2CDeviceNub::getWorkLoop(void) const {
 }
 
 IOReturn VoodooI2CDeviceNub::readI2C(UInt8* values, UInt16 length) {
-    return command_gate->attemptAction(OSMemberFunctionCast(IOCommandGate::Action, this, &VoodooI2CDeviceNub::readI2CGated), values, &length);
+    IOReturn ret = command_gate->attemptAction(OSMemberFunctionCast(IOCommandGate::Action, this, &VoodooI2CDeviceNub::readI2CGated), values, &length);
+
+    /* attemptAction returns kIOReturnCannotLock when the nub workloop gate is busy.
+     * GPIO interrupt delivery runs the HID read from the workloop; fall back to the
+     * blocking action only in that case so the interrupt handler actually drains the
+     * device instead of leaving a level IRQ asserted.
+     */
+    if (ret == kIOReturnCannotLock)
+        ret = command_gate->runAction(OSMemberFunctionCast(IOCommandGate::Action, this, &VoodooI2CDeviceNub::readI2CGated), values, &length);
+
+    return ret;
 }
 
 IOReturn VoodooI2CDeviceNub::readI2CGated(UInt8* values, UInt16* length) {
