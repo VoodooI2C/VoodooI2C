@@ -353,6 +353,15 @@ class EXPORT VoodooI2CDeviceNub : public IOService {
 
     IOReturn writeReadI2CGated(UInt8* write_buffer, UInt16* write_length, UInt8* read_buffer, UInt16* read_length);
 
+    /* Whether the nub may fall back to polling when no GPIO controller exists
+     *
+     * Opt-in via boot-arg -vi2c-gpio-fallback-polling or a
+     * "gpio-fallback-polling" property on the I2C controller device (PCI or
+     * ACPI). Defaults to false so the upstream fail-the-attach behavior is
+     * preserved.
+     */
+    bool allowPollingFallback();
+
     /* Check if a boot-arg is present
      *
      * @arg boot-arg property name

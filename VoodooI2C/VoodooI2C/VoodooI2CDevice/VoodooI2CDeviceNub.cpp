@@ -54,14 +54,30 @@ bool VoodooI2CDeviceNub::attach(IOService* provider, IOService* child) {
         gpio_controller = getGPIOController();
 
         if (!gpio_controller) {
-            IOLog("%s::%s Could not find GPIO controller, exiting\n", controller_name, child->getName());
-            return false;
+            /* Opt-in polling fallback when firmware describes a GpioInt but no
+             * VoodooGPIO service is available. Disabled by default so existing
+             * platforms still fail the attach as before.
+             */
+            if (!allowPollingFallback()) {
+                IOLog("%s::%s Could not find GPIO controller, exiting\n", controller_name, child->getName());
+                return false;
+            }
+
+            has_gpio_interrupts = false;
+            gpio_pin = 0;
+            gpio_irq = 0;
+            removeProperty("gpioPin");
+            removeProperty("gpioIRQ");
+            setProperty("gpioFallback", "controller-missing");
+            IOLog("%s::%s GPIO controller unavailable, falling back to polling\n",
+                  controller_name, child->getName());
+            interruptMode = "Polling";
+        } else {
+            // Give the GPIO controller some time to load
+            IOSleep(500);
+
+            interruptMode = "GPIO";
         }
-
-        // Give the GPIO controller some time to load
-        IOSleep(500);
-
-        interruptMode = "GPIO";
     } else if (has_apic_interrupts) {
         interruptMode = "APIC";
     } else {
@@ -270,6 +286,19 @@ IOReturn VoodooI2CDeviceNub::getDeviceResources() {
     return kIOReturnSuccess;
 }
 
+bool VoodooI2CDeviceNub::allowPollingFallback() {
+    if (checkKernelArg("-vi2c-gpio-fallback-polling"))
+        return true;
+
+    if (controller && controller->nub && controller->nub->controller) {
+        IOService* provider = controller->nub->controller->physical_device.provider;
+        if (provider && provider->getProperty("gpio-fallback-polling") != nullptr)
+            return true;
+    }
+
+    return false;
+}
+
 VoodooGPIO* VoodooI2CDeviceNub::getGPIOController() {
     VoodooGPIO* gpio_controller = NULL;
 
@@ -313,7 +342,17 @@ IOWorkLoop* VoodooI2CDeviceNub::getWorkLoop(void) const {
 }
 
 IOReturn VoodooI2CDeviceNub::readI2C(UInt8* values, UInt16 length) {
-    return command_gate->attemptAction(OSMemberFunctionCast(IOCommandGate::Action, this, &VoodooI2CDeviceNub::readI2CGated), values, &length);
+    IOReturn ret = command_gate->attemptAction(OSMemberFunctionCast(IOCommandGate::Action, this, &VoodooI2CDeviceNub::readI2CGated), values, &length);
+
+    /* attemptAction returns kIOReturnCannotLock when the nub workloop gate is busy.
+     * GPIO interrupt delivery runs the HID read from the workloop; fall back to the
+     * blocking action only in that case so the interrupt handler actually drains the
+     * device instead of leaving a level IRQ asserted.
+     */
+    if (ret == kIOReturnCannotLock)
+        ret = command_gate->runAction(OSMemberFunctionCast(IOCommandGate::Action, this, &VoodooI2CDeviceNub::readI2CGated), values, &length);
+
+    return ret;
 }
 
 IOReturn VoodooI2CDeviceNub::readI2CGated(UInt8* values, UInt16* length) {

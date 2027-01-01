@@ -53,4 +53,35 @@ When forced polling is active, `VoodooI2CDeviceNub` will log the following in th
 ```text
 VoodooI2CDeviceNub::Forced polling mode, skipping GPIO interrupts
 ```
- 
+
+## Falling Back to Polling When the GPIO Controller Is Missing
+
+By default, if firmware describes a `GpioInt` resource but no `VoodooGPIO` controller is available, `VoodooI2CDeviceNub` fails to attach and the device is unavailable. You can opt into falling back to polling mode only for this case, without disabling GPIO interrupts on controllers that do have a working GPIO implementation.
+
+### 1. Boot Argument: `-vi2c-gpio-fallback-polling`
+
+Add `-vi2c-gpio-fallback-polling` to your bootloader's boot arguments:
+
+```text
+-vi2c-gpio-fallback-polling
+```
+
+### 2. Device Property: `gpio-fallback-polling`
+
+To enable the fallback only for a specific controller, inject the `gpio-fallback-polling` property on that I2C controller device (PCI or ACPI):
+
+- **OpenCore:** Add under `DeviceProperties -> Add` targeting the I2C controller device.
+- **Clover:** Add under `Devices -> Properties`.
+
+| Property | Type | Value |
+| --- | --- | --- |
+| `gpio-fallback-polling` | `DATA` / `BOOLEAN` | `01000000` / `1` |
+
+When the fallback is triggered, `VoodooI2CDeviceNub` reports `Interrupt Mode = Polling` and logs:
+
+```text
+VoodooI2CDeviceNub::GPIO controller unavailable, falling back to polling
+```
+
+The `gpioPin` and `gpioIRQ` properties are removed in this mode, and `gpioFallback` is set to `controller-missing` for diagnostics.
+
