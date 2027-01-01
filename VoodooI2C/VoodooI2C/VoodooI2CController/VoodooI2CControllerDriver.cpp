@@ -736,6 +736,7 @@ void VoodooI2CControllerDriver::transferMessageToBus() {
     VoodooI2CControllerBusMessage *messages = bus_device.messages;
     UInt32 interrupt_mask;
     int transaction_limit, receive_limit;
+    const int receive_depth = static_cast<int>(bus_device.receive_fifo_depth);
     UInt32 address = messages[bus_device.message_write_index].address;
     UInt32 buffer_length = bus_device.transaction_buffer_length;
     UInt8 *buffer = bus_device.transaction_buffer;
@@ -773,7 +774,7 @@ void VoodooI2CControllerDriver::transferMessageToBus() {
         }
 
         transaction_limit = bus_device.transaction_fifo_depth - readRegister(DW_IC_TXFLR);
-        receive_limit = bus_device.receive_fifo_depth - readRegister(DW_IC_RXFLR);
+        receive_limit = receive_depth - readRegister(DW_IC_RXFLR);
 
         while (buffer_length > 0 && transaction_limit > 0 && receive_limit > 0) {
             UInt32 command = 0;
@@ -795,7 +796,7 @@ void VoodooI2CControllerDriver::transferMessageToBus() {
             }
             if (messages[bus_device.message_write_index].flags & I2C_M_RD) {
                 /* avoid rx buffer overrun */
-                if (bus_device.receive_outstanding >= (int)bus_device.receive_fifo_depth) {
+                if (bus_device.receive_outstanding >= receive_depth) {
                     break;
                 }
                 writeRegister(command | 0x100, DW_IC_DATA_CMD);
@@ -836,8 +837,8 @@ void VoodooI2CControllerDriver::transferMessageToBus() {
      * not run dry.
      */
     int receive_threshold = bus_device.receive_outstanding;
-    if (bus_device.message_write_index < bus_device.message_number)
-        receive_threshold = min(receive_threshold, (int)bus_device.receive_fifo_depth / 2);
+    if (bus_device.message_write_index < bus_device.message_number && receive_threshold > receive_depth / 2)
+        receive_threshold = receive_depth / 2;
     writeRegister(receive_threshold ? receive_threshold - 1 : 0, DW_IC_RX_TL);
 
     writeRegister(interrupt_mask, DW_IC_INTR_MASK);
