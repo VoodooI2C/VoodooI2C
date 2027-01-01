@@ -356,8 +356,9 @@ class EXPORT VoodooI2CDeviceNub : public IOService {
     /* Whether the nub may fall back to polling when no GPIO controller exists
      *
      * Opt-in via boot-arg -vi2c-gpio-fallback-polling or a
-     * "gpio-fallback-polling" property on the I2C PCI device. Defaults to
-     * false so the upstream fail-the-attach behavior is preserved.
+     * "gpio-fallback-polling" property on the I2C controller device (PCI or
+     * ACPI). Defaults to false so the upstream fail-the-attach behavior is
+     * preserved.
      */
     bool allowPollingFallback();
 

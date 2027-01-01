@@ -58,26 +58,26 @@ bool VoodooI2CDeviceNub::attach(IOService* provider, IOService* child) {
              * VoodooGPIO service is available. Disabled by default so existing
              * platforms still fail the attach as before.
              */
-            if (allowPollingFallback()) {
-                has_gpio_interrupts = false;
-                gpio_pin = 0;
-                gpio_irq = 0;
-                setProperty("gpioFallback", "controller-missing");
-                IOLog("%s::%s GPIO controller unavailable, falling back to polling\n",
-                      controller_name, child->getName());
-                setProperty("Interrupt Mode", "Polling");
-                setName(child->getName());
-                return true;
+            if (!allowPollingFallback()) {
+                IOLog("%s::%s Could not find GPIO controller, exiting\n", controller_name, child->getName());
+                return false;
             }
 
-            IOLog("%s::%s Could not find GPIO controller, exiting\n", controller_name, child->getName());
-            return false;
+            has_gpio_interrupts = false;
+            gpio_pin = 0;
+            gpio_irq = 0;
+            removeProperty("gpioPin");
+            removeProperty("gpioIRQ");
+            setProperty("gpioFallback", "controller-missing");
+            IOLog("%s::%s GPIO controller unavailable, falling back to polling\n",
+                  controller_name, child->getName());
+            interruptMode = "Polling";
+        } else {
+            // Give the GPIO controller some time to load
+            IOSleep(500);
+
+            interruptMode = "GPIO";
         }
-
-        // Give the GPIO controller some time to load
-        IOSleep(500);
-
-        interruptMode = "GPIO";
     } else if (has_apic_interrupts) {
         interruptMode = "APIC";
     } else {
@@ -291,8 +291,8 @@ bool VoodooI2CDeviceNub::allowPollingFallback() {
         return true;
 
     if (controller && controller->nub && controller->nub->controller) {
-        IOPCIDevice* pci_device = controller->nub->controller->physical_device.pci_device;
-        if (pci_device && pci_device->getProperty("gpio-fallback-polling") != nullptr)
+        IOService* provider = controller->nub->controller->physical_device.provider;
+        if (provider && provider->getProperty("gpio-fallback-polling") != nullptr)
             return true;
     }
 
